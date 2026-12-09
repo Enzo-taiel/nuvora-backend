@@ -1,0 +1,59 @@
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nuvora
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nuvora}
+      POSTGRES_DB: nuvora
+    volumes:
+      - nuvora_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U nuvora -d nuvora']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      TRUST_PROXY: 'true'
+      DATABASE_URL: postgres://nuvora:${POSTGRES_PASSWORD:-nuvora}@db:5432/nuvora
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      JWT_SECRET: ${JWT_SECRET:?definí JWT_SECRET en el archivo .env}
+      ACCESS_TOKEN_TTL: 15m
+      REFRESH_TOKEN_TTL_DAYS: 30
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      LOG_LEVEL: info
+      ENABLE_DOCS: ${ENABLE_DOCS:-true}
+      EXPOSE_AUTH_TOKENS: 'false'
+      SEED_SUPERADMIN_EMAIL: ${SEED_SUPERADMIN_EMAIL:-}
+      SEED_SUPERADMIN_PASSWORD: ${SEED_SUPERADMIN_PASSWORD:-}
+      SEED_SUPERADMIN_NAME: ${SEED_SUPERADMIN_NAME:-NUVORA Admin}
+    command: >
+      sh -c "node dist/db/migrate-cli.js &&
+             node dist/db/seed.js &&
+             node dist/server.js"
+    ports:
+      - '${API_PORT:-3000}:3000'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  nuvora_pgdata:
